@@ -1,135 +1,155 @@
-from collections import defaultdict
+import itertools
+import os
 import re
+import matplotlib
+
+matplotlib.use("Agg")  # so we can write to an image buffer
+import matplotlib.pyplot as plt
 import networkx as nx
 
-PAT = re.compile(r"Valve (.*) has flow rate=(\d+); tunnel(s)? lead(s)? to valve(s)? (.*)")
+PAT = re.compile(
+    r"Valve (.*) has flow rate=(\d+); tunnel(s)? lead(s)? to valve(s)? (.*)"
+)
 FLOW_RATE = "flow_rate"
-OPEN = "open"
+
+memo = {}
 
 
-def parse_line(line: str) -> tuple[str, int, list[str]]:
+def parse_line(line: str) -> tuple[str, int, set[str]]:
     m = re.match(PAT, line)
 
-    if m is None:
-        raise Exception("oops")
+    assert m is not None
 
-    valve_id = m.group(1)
+    valve_name = m.group(1)
     flow_rate = int(m.group(2))
-    to_valves = m.group(6).split(", ")
+    neighbors = set(m.group(6).split(", "))
 
-    return (valve_id, flow_rate, to_valves)
+    assert flow_rate >= 0
+
+    return (valve_name, flow_rate, neighbors)
 
 
-def parse_input(filename):
-    data = []
+def nx_parse_input(filename) -> nx.Graph:
+    g = nx.Graph()
+
     with open(filename) as f:
         lines = f.readlines()
-        data = [parse_line(line.strip()) for line in lines]
-    return data
+        for line in lines:
+            valve_name, flow_rate, neighbors = parse_line(line.strip())
+
+            g.add_node(valve_name, flow_rate=flow_rate)
+            for neighbor in neighbors:
+                g.add_edge(valve_name, neighbor)
+
+    return g
 
 
-def print_graph(G):
-    print("This is the graph:")
-    for node in G.nodes:
-        print(node, list(G.neighbors(node)))
-    print("-----------------")
+def nx_generate_image(g, filename="16/valve_graph.png"):
+    os.makedirs(os.path.dirname(filename), exist_ok=True)
+
+    pos = nx.spring_layout(g, seed=7)
+    node_colors = [
+        "tomato" if g.nodes[node][FLOW_RATE] > 0 else "lightgray" for node in g.nodes
+    ]
+    node_labels = {node: f"{node}\n{g.nodes[node][FLOW_RATE]}" for node in g.nodes}
+
+    fig, ax = plt.subplots(figsize=(14, 10))
+    nx.draw_networkx_nodes(g, pos, node_color=node_colors, node_size=900, ax=ax)
+    nx.draw_networkx_edges(g, pos, width=2, alpha=0.8, ax=ax)
+    nx.draw_networkx_labels(g, pos, labels=node_labels, font_size=10, ax=ax)
+
+    ax.set_axis_off()
+    fig.tight_layout()
+    fig.savefig(filename, dpi=200)
+    plt.close(fig)
+
+    return filename
 
 
-def build_graph(data):
-    G = nx.Graph()
+def dfs(
+    current_valve: str,
+    current_time: int,
+    open_valves: frozenset[str],
+    total_time: int,
+) -> int:
 
-    for item in data:
-        valve_id = item[0]
-        flow_rate = item[1]
-        G.add_node(valve_id, flow_rate=flow_rate, open=False)
+    key = (
+        current_valve,
+        current_time,
+        open_valves,
+    )
+    if key in memo:
+        return memo[key]
 
-    for item in data:
-        valve_id = item[0]
-        to_valves = item[2]
+    # this keeps track of the maximum pressure that can be released from this state onward to max recursive depth
+    max_pressure = 0
 
-        for to_valve in to_valves:
-            G.add_edge(valve_id, to_valve)
+    if current_time < total_time:
+        # open current valve, if not already open
+        if (
+            current_valve not in open_valves
+            and current_valve in valves_with_positive_flow
+        ):
+            current_valve_flow_rate = g.nodes[current_valve][FLOW_RATE]
 
-    return G
+            added = current_valve_flow_rate * (total_time - current_time)
+            candidate = added + dfs(
+                current_valve,
+                current_time + 1,
+                open_valves | {current_valve},
+                total_time,
+            )
+            max_pressure = max(max_pressure, candidate)
 
+        else:
+            # go to all other (relevant) nodes
+            for other_valve in valves_with_positive_flow:
+                if other_valve != current_valve and other_valve not in open_valves:
+                    time_to_travel = int(dists[current_valve][other_valve])
+                    if current_time + time_to_travel <= total_time:
+                        candidate = dfs(
+                            other_valve,
+                            current_time + time_to_travel,
+                            open_valves,
+                            total_time,
+                        )
+                        max_pressure = max(max_pressure, candidate)
 
-def node_selection_heuristic(node):
-    return node[FLOW_RATE]
+    memo[key] = max_pressure
 
-
-# Function that implements the bfs algorithm
-def bfs(graph, source_node):
-
-    time = -1
-    pressure = 0
-
-    # Initialize the queue with the source node
-    queue = [source_node]
-    # Initialize the visited nodes set
-    visited = set()
-    # Initialize the path list
-    path = []
-    # While the queue is not empty
-    while queue:
-        # Get the first node in the queue
-        node = queue.pop(0)
-        # Add the node to the visited nodes set
-        visited.add(node)
-        # Add the node to the path
-        path.append(node)
-
-        # Move
-        time += 1
-
-        print("")
-        print(f"== Minute {time} ==")
-        print(f"Valves {[id for id, attrs in graph.nodes(data=True) if attrs[OPEN] == True]} are open, releasing {pressure} pressure.")
-        print(f"You move to valve {node}.")
-
-        # print(f"Moved to node {node}. Current time: {time}. Pressure: {pressure}")
-
-        # Open valve
-        if graph.nodes[node][FLOW_RATE] > 0 and not graph.nodes[node][OPEN]:
-            time += 1
-            print("")
-            print(f"== Minute {time} ==")
-            print(f"Valves {[id for id, attrs in graph.nodes(data=True) if attrs[OPEN] == True]} are open, releasing {pressure} pressure.")
-            print(f"You open valve {node}.")
-
-            graph.nodes[node][OPEN] = True
-
-        # Add pressure from all open valves
-        pressure += sum([(attrs[FLOW_RATE]) for id, attrs in graph.nodes(data=True) if attrs[OPEN] == True])
-
-        # Get the neighbors of the node
-        neighbors = graph.neighbors(node)
-        # For each neighbor
-        for neighbor in neighbors:
-            # If the neighbor is not in the visited nodes set
-            if neighbor not in visited:
-                # Add the neighbor to the queue
-                queue.append(neighbor)
-
-    # Print the path
-    print("Pressure:", pressure)
-    print("Path:", path)
+    return max_pressure
 
 
 if __name__ == "__main__":
     filename = "16/example"
-    # filename = "16/input"
-    data = parse_input(filename)
+    filename = "16/input"
 
-    G = build_graph(data)
-    print_graph(G)
+    g = nx_parse_input(filename)
 
-    bfs(G, "AA")
-    pass
+    # use floyd-warshall to get the distances to all pairs of nodes
+    dists = nx.floyd_warshall(g)
 
-    # for source_node in G.nodes:
+    # nx_generate_image(g, "16/valve_graph.png")
 
-    #     # nx.maximum_flow(G,source_node, sink_node, capacity="flow_rate", )
-    #     # path = nx.bfs_beam_edges(G, sink_node, node_selection_heuristic, width=2)
-    #     beam_search(G, source_node)
+    valves_with_positive_flow = {
+        node for node, data in g.nodes(data=True) if data[FLOW_RATE] > 0
+    }
 
-    #     pass
+    max_pressure_p1 = dfs("AA", 1, frozenset(), 30)
+    print("Part 1:", max_pressure_p1)
+
+    max_pressure_p2 = 0
+
+    # reset the cache since we're using a different time limit.
+    memo = {}
+
+    for i in range(len(valves_with_positive_flow) // 2):
+        combinations = itertools.combinations(valves_with_positive_flow, i + 1)
+        for combination in combinations:
+            set1 = frozenset(combination)
+            set2 = frozenset(valves_with_positive_flow - set1)
+            tmp_max_1 = dfs("AA", 1, set1, 26)
+            tmp_max_2 = dfs("AA", 1, set2, 26)
+            max_pressure_p2 = max(max_pressure_p2, tmp_max_1 + tmp_max_2)
+
+    print("Part 2:", max_pressure_p2)
