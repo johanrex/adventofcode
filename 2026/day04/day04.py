@@ -32,27 +32,32 @@ def is_multiple_of(p: str, s: str) -> bool:
     return is_multiple
 
 
+@cache
+def process_barcode(barcode: str) -> int:
+    barcode_length = len(barcode)
+    found = False
+    for instr_len in range(1, barcode_length + 1):
+        for instr in itertools.product(colors, repeat=instr_len):
+            instr = "".join(instr)
+            if is_multiple_of(instr, barcode):
+                print(
+                    f"shortest instr for barcode: {barcode}, instr: {instr}, len: {instr_len}"
+                )
+
+                found = True
+                break
+        if found:
+            break
+
+    return instr_len
+
+
 def part1(barcodes):
     total_nr_of_instr = 0
 
     for barcode in barcodes:
-        barcode_length = len(barcode)
-        candidates = []
-        for instr_length in range(1, barcode_length):
-            for instr in itertools.product(colors, repeat=instr_length):
-                if is_multiple_of("".join(instr), barcode):
-                    candidates.append(instr)
-            if len(candidates) > 0:
-                candidates_with_length = [(len(cand), cand) for cand in candidates]
-                candidates_with_length.sort()
-                min_instr_len = candidates_with_length[0][0]
-                min_instr = candidates_with_length[0][1]
-                print(
-                    f"shortest instr for barcode: {barcode}, instr: {''.join(min_instr)}, len: {min_instr_len}"
-                )
-
-                total_nr_of_instr += min_instr_len
-                break
+        instr_len = process_barcode(barcode)
+        total_nr_of_instr += instr_len
 
     print("Part 1:", total_nr_of_instr)
 
@@ -61,7 +66,7 @@ def part1(barcodes):
 #     print("Part 2:", -1)
 
 
-filename = "day04/example"
+filename = "day04/example2"
 filename = "day04/input"
 
 colors = ["r", "o", "y", "g", "b", "v"]
@@ -70,7 +75,3 @@ colors = ["r", "o", "y", "g", "b", "v"]
 barcodes = parse_utils.parse_strs(filename)
 part1(barcodes)
 # part2(barcodes)
-
-# 6411 too low
-# 7279 too low
-# 45775 too high
