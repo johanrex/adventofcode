@@ -46,8 +46,10 @@ def bfs(starting_state):
     while q:
         current_state = q.popleft()
         possible_states.add(current_state)
+
         for btn in buttons:
             new_state = press_button(current_state, btn)
+
             if new_state in possible_states:
                 continue
 
@@ -64,12 +66,10 @@ with open(filename) as f:
     buttons = f.readline().strip().split(" ")
     buttons = [btn.replace("[", "").replace("]", "") for btn in buttons]
 
-current_state = 0
 possible_states = set()
 dfs(0, 0)
 print("Part 1:", sum(possible_states))
 
-current_state = 0
 possible_states = set()
 bfs(0)
 print("Part 2:", sum(possible_states))
